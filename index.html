@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A walkable forest in the browser, generated entirely from code.">
+<title>Verdance — a living forest</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3 24 15h-4l6 9H6l6-9H8z' fill='%234f8a4a'/><path d='M14 24h4v6h-4z' fill='%236b4a2f'/></svg>">
+<style>
+  :root { --ink: #eef2e8; --dim: rgba(238,242,232,.62); --gold: #e9c987; --panel: rgba(10,16,11,.72); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #050805; color: var(--ink);
+    font: 14px/1.5 "Avenir Next", "Segoe UI", Ubuntu, system-ui, sans-serif; user-select: none; }
+  canvas#view { display: block; width: 100vw; height: 100vh; outline: none; }
+  .serif { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
+
+  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 42%, rgba(5,10,6,.18), rgba(3,6,4,.82) 90%); transition: opacity 1.1s ease; z-index: 5; }
+  #overlay.solid { background: #050805; }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+  h1 { font-size: clamp(46px, 9vw, 116px); font-weight: 400; letter-spacing: .24em; margin-right: -.24em;
+    text-shadow: 0 4px 40px rgba(0,0,0,.6); }
+  .sub { color: var(--dim); letter-spacing: .34em; text-transform: uppercase; font-size: 12px; margin-top: 2px; }
+  #bar { width: 280px; height: 2px; background: rgba(255,255,255,.12); margin-top: 46px; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .25s; }
+  #status { color: var(--dim); font-size: 12px; margin-top: 12px; min-height: 18px; letter-spacing: .08em; }
+  #enter { display: none; margin-top: 46px; background: transparent; border: 1px solid rgba(233,201,135,.6); color: var(--gold);
+    font: inherit; letter-spacing: .28em; text-transform: uppercase; font-size: 13px; padding: 15px 38px; cursor: pointer; transition: all .3s; }
+  #enter:hover { background: var(--gold); color: #111a10; }
+  #regrow { display: none; margin-top: 14px; background: none; border: 0; color: var(--dim); font: inherit; font-size: 12px;
+    letter-spacing: .18em; text-transform: uppercase; cursor: pointer; }
+  #regrow:hover { color: var(--gold); }
+  #keys { display: grid; grid-template-columns: repeat(3, auto); gap: 6px 38px; margin-top: 42px; font-size: 12px; color: var(--dim); }
+  kbd { display: inline-block; min-width: 22px; text-align: center; border: 1px solid rgba(238,242,232,.28); border-radius: 4px;
+    padding: 0 6px; margin-right: 8px; color: var(--ink); font: 11px/18px ui-monospace, Menlo, monospace; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s; z-index: 2; }
+  #hud.on { opacity: 1; }
+  #dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%;
+    background: rgba(255,255,255,.75); box-shadow: 0 0 6px rgba(0,0,0,.6); transition: transform .2s; }
+  #dot.active { transform: scale(2.2); background: var(--gold); }
+  #prompt { position: absolute; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); white-space: nowrap;
+    text-shadow: 0 1px 4px #000, 0 0 12px #000; letter-spacing: .04em; transition: opacity .2s; }
+  #toast { position: absolute; left: 50%; top: 11%; transform: translateX(-50%); font-size: 23px; letter-spacing: .06em;
+    text-align: center; text-shadow: 0 2px 14px rgba(0,0,0,.85); opacity: 0; transition: opacity .9s; max-width: 80vw; }
+  #toast.on { opacity: 1; }
+  #toast small { display: block; font: 12px/1.6 "Avenir Next", "Segoe UI", Ubuntu, sans-serif; letter-spacing: .2em; color: var(--dim); text-transform: uppercase; }
+  #tips { position: absolute; left: 22px; bottom: 18px; font-size: 12px; color: var(--dim); text-shadow: 0 1px 3px #000; }
+  #tips div { margin-top: 4px; }
+  #charge { position: absolute; left: 50%; top: calc(50% + 16px); width: 60px; height: 3px; margin-left: -30px; background: rgba(0,0,0,.35); opacity: 0; }
+  #charge i { display: block; height: 100%; background: var(--gold); width: 0; }
+  #fps { position: absolute; right: 14px; top: 10px; font: 11px/1.4 ui-monospace, Menlo, monospace; color: var(--dim); text-align: right; white-space: pre; display: none; }
+
+  #menu { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(3,7,4,.45); z-index: 4; }
+  #menu.on { display: flex; }
+  .panel { background: var(--panel); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.09); border-radius: 14px;
+    padding: 26px 30px; width: min(520px, 94vw); max-height: 94vh; overflow: auto; }
+  .panel h2 { font-weight: 400; letter-spacing: .2em; margin-bottom: 16px; font-size: 22px; }
+  .row { display: grid; grid-template-columns: 128px 1fr 54px; align-items: center; gap: 12px; margin: 10px 0; }
+  .row label { color: var(--dim); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+  .row output { text-align: right; font: 11px ui-monospace, Menlo, monospace; color: var(--dim); }
+  input[type=range] { width: 100%; accent-color: var(--gold); }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; grid-column: 2 / 4; }
+  button.chip { background: rgba(255,255,255,.05); color: var(--ink); border: 1px solid rgba(255,255,255,.14); border-radius: 20px;
+    padding: 5px 13px; font: inherit; font-size: 12px; cursor: pointer; }
+  button.chip.on { border-color: var(--gold); color: var(--gold); background: rgba(233,201,135,.12); }
+  .panel hr { border: 0; border-top: 1px solid rgba(255,255,255,.1); margin: 16px 0; }
+  .help { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 16px; font-size: 12px; color: var(--dim); }
+  #resume { width: 100%; margin-top: 18px; display: block; }
+</style>
+<script type="importmap">{"imports":{"three":"https://verdance-6oc.pages.dev/vendor/three.module.js","@dimforge/rapier3d-compat":"https://verdance-6oc.pages.dev/vendor/rapier.mjs"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0"></canvas>
+
+<div id="hud">
+  <div id="dot"></div>
+  <div id="charge"><i></i></div>
+  <div id="prompt"></div>
+  <div id="toast" class="serif"></div>
+  <div id="tips">
+    <div><kbd>Tab</kbd>menu &nbsp; <kbd>H</kbd>hide HUD</div>
+  </div>
+  <div id="fps"></div>
+</div>
+
+<div id="menu">
+  <div class="panel">
+    <h2 class="serif">VERDANCE</h2>
+    <div class="row"><label>Time of day</label><input id="s-time" type="range" min="0" max="24" step="0.05"><output id="o-time"></output></div>
+    <div class="row"><label>Day cycle</label><div class="seg" id="c-cycle"><button class="chip" data-v="0">Still</button><button class="chip" data-v="1">Slow</button><button class="chip" data-v="8">Timelapse</button></div></div>
+    <div class="row"><label>Season</label><div class="seg" id="c-season"><button class="chip" data-v="spring">Spring</button><button class="chip" data-v="summer">Summer</button><button class="chip" data-v="autumn">Autumn</button><button class="chip" data-v="winter">Winter</button><button class="chip" data-v="cycle">Turning</button></div></div>
+    <div class="row"><label>Weather</label><div class="seg" id="c-weather"><button class="chip" data-v="clear">Clear</button><button class="chip" data-v="overcast">Overcast</button><button class="chip" data-v="rain">Rain</button><button class="chip" data-v="storm">Storm</button></div></div>
+    <div class="row"><label>Quality</label><div class="seg" id="c-quality"><button class="chip" data-v="medium">Medium</button><button class="chip" data-v="high">High</button><button class="chip" data-v="ultra">Ultra</button></div></div>
+    <hr>
+    <div class="row"><label>Field of view</label><input id="s-fov" type="range" min="45" max="100" step="1"><output id="o-fov"></output></div>
+    <div class="row"><label>Look speed</label><input id="s-sens" type="range" min="0.2" max="2.5" step="0.05"><output id="o-sens"></output></div>
+    <div class="row"><label>Volume</label><input id="s-vol" type="range" min="0" max="1" step="0.02"><output id="o-vol"></output></div>
+    <div class="row"><label>Exposure</label><input id="s-exp" type="range" min="0.4" max="2" step="0.02"><output id="o-exp"></output></div>
+    <div class="row"><label>Frame stats</label><div class="seg" id="c-fps"><button class="chip" data-v="0">Off</button><button class="chip" data-v="1">On</button></div></div>
+    <hr>
+    <div class="help" id="help"></div>
+    <button class="chip" id="resume">Return to the forest</button>
+  </div>
+</div>
+
+<div id="overlay" class="solid">
+  <h1 class="serif">VERDANCE</h1>
+  <div class="sub">an old forest, awake</div>
+  <div id="bar"><i></i></div>
+  <div id="status">waking the forest</div>
+  <button id="enter">Enter the forest</button>
+  <button id="regrow">Grow a different forest</button>
+  <div id="keys"></div>
+</div>
+
+<script>
+  const status = document.getElementById('status');
+  if (matchMedia('(pointer: coarse)').matches) {
+    // phones: say so instead of downloading something that cannot be played there
+    document.getElementById('bar').style.display = 'none';
+    status.textContent = 'this forest needs a computer with a keyboard and mouse';
+  } else {
+    const main = document.createElement('script');
+    main.type = 'module';
+    main.src = 'https://verdance-6oc.pages.dev/src/main.js';
+    main.onerror = () => (status.textContent = 'the forest could not be reached, try reloading');
+    document.body.append(main);
+  }
+</script>
+</body>
+</html>
